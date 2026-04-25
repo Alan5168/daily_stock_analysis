@@ -68,6 +68,7 @@ local/
 run.sh
 
 verify_*.py
+!scripts/verify_searxng_json.py
 
 # ignore Claude workspace artifacts, but keep shared repo skills versioned
 .claude/*

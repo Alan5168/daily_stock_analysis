@@ -55,7 +55,44 @@ jobs:
       - name: 创建必要目录
         run: |
           mkdir -p data logs reports
-      
+
+      - name: 启动 SearXNG
+        run: |
+          # 如果用户已配置自建实例，则跳过本地启动
+          if [ -n "${{ secrets.SEARXNG_BASE_URLS }}" ]; then
+            echo "SEARXNG_BASE_URLS already configured via secrets, skipping local instance."
+            echo "SEARXNG_SKIP_LOCAL=true" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          echo "Starting local SearXNG container..."
+          docker run -d --name searxng -p 8080:8080 \
+            -e BASE_URL=http://localhost:8080 \
+            searxng/searxng:latest
+
+          echo "Waiting for SearXNG to be ready..."
+          for i in $(seq 1 60); do
+            if curl -sf "http://localhost:8080/search?q=test&format=json" >/dev/null 2>&1; then
+              echo "SearXNG is ready."
+              break
+            fi
+            if [ "$i" -eq 60 ]; then
+              echo "SearXNG failed to start within 120s."
+              docker logs searxng --tail 20 || true
+              exit 1
+            fi
+            echo "  ...waiting ($i/60)"
+            sleep 2
+          done
+
+          echo "SEARXNG_BASE_URLS=http://localhost:8080" >> "$GITHUB_ENV"
+
+      - name: 验证 SearXNG
+        run: |
+          python scripts/verify_searxng_json.py
+        env:
+          SEARXNG_BASE_URLS: ${{ env.SEARXNG_BASE_URLS || secrets.SEARXNG_BASE_URLS }}
+
       - name: 执行股票分析
         env:
           # ==========================================
@@ -113,7 +150,7 @@ jobs:
           SERPAPI_API_KEYS: ${{ secrets.SERPAPI_API_KEYS }}
           MINIMAX_API_KEYS: ${{ secrets.MINIMAX_API_KEYS }}
           BRAVE_API_KEYS: ${{ secrets.BRAVE_API_KEYS }}
-          SEARXNG_BASE_URLS: ${{ secrets.SEARXNG_BASE_URLS }}
+          SEARXNG_BASE_URLS: ${{ secrets.SEARXNG_BASE_URLS != '' && secrets.SEARXNG_BASE_URLS || env.SEARXNG_BASE_URLS }}
           SEARXNG_PUBLIC_INSTANCES_ENABLED: ${{ vars.SEARXNG_PUBLIC_INSTANCES_ENABLED || secrets.SEARXNG_PUBLIC_INSTANCES_ENABLED }}
           
           # ==========================================
